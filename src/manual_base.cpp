@@ -78,6 +78,12 @@ ManualBase::ManualBase(ros::NodeHandle& nh, ros::NodeHandle& nh_referee)
 
 void ManualBase::run()
 {
+  if (remote_is_open_ && ros::Time::now() - dbus_last_get_stamp_ >= ros::Duration(1.0))
+  {
+    ROS_INFO("Remote controller OFF: no DBus messages received");
+    remoteControlTurnOff();
+    remote_is_open_ = false;
+  }
   checkReferee();
   ecat_reconnected_event_.update(ecat_bus_is_online_);
   controller_manager_.update();
@@ -144,6 +150,7 @@ void ManualBase::actuatorStateCallback(const rm_msgs::ActuatorState::ConstPtr& d
 
 void ManualBase::dbusDataCallback(const rm_msgs::DbusData::ConstPtr& data)
 {
+  dbus_last_get_stamp_ = ros::Time::now();
   if (ros::Time::now() - data->stamp < ros::Duration(1.0))
   {
     if (!remote_is_open_)

@@ -8,6 +8,7 @@ namespace rm_manual
 {
 ChassisGimbalManual::ChassisGimbalManual(ros::NodeHandle& nh, ros::NodeHandle& nh_referee) : ManualBase(nh, nh_referee)
 {
+  nh.param("chassis_follow_gimbal", chassis_follow_gimbal_, true);
   ros::NodeHandle chassis_nh(nh, "chassis");
   chassis_cmd_sender_ = new rm_common::ChassisCommandSender(chassis_nh);
   if (!chassis_nh.getParam("speed_change_scale", speed_change_scale_))
@@ -41,6 +42,15 @@ void ChassisGimbalManual::sendCommand(const ros::Time& time)
 {
   if (wheels_offline_)
     vel_cmd_sender_->setZero();
+  if (!chassis_follow_gimbal_)
+  {
+    auto* command = chassis_cmd_sender_->getMsg();
+    if (command->mode == rm_msgs::ChassisCmd::FOLLOW)
+      chassis_cmd_sender_->setMode(rm_msgs::ChassisCmd::RAW);
+    command->command_source_frame = "base_link";
+    command->follow_source_frame = "base_link";
+    command->follow_vel_des = 0.;
+  }
   chassis_cmd_sender_->sendChassisCommand(time, is_gyro_);
   vel_cmd_sender_->sendCommand(time);
   gimbal_cmd_sender_->sendCommand(time);

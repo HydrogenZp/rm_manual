@@ -179,6 +179,7 @@ protected:
   ros::NodeHandle nh_;
 
   ros::Time referee_last_get_stamp_;
+  ros::Time dbus_last_get_stamp_;
   bool remote_is_open_{ false }, referee_is_online_{ false }, ecat_bus_is_online_{ true };
   int state_ = PASSIVE;
   int robot_id_{}, chassis_power_{};

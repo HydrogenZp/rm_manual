@@ -63,6 +63,7 @@ protected:
 
   double x_scale_{}, y_scale_{};
   bool is_gyro_{ false }, wheels_offline_{ false };
+  bool chassis_follow_gimbal_{ true };
   double speed_change_scale_{ 1. };
   double gimbal_scale_{ 1. };
   double traj_scale_{ 0.5 };

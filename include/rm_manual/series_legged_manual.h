@@ -27,6 +27,7 @@ protected:
   void bPress() override;
   void bPressing();
   void bRelease() override;
+  void ctrlCPress() override;
   void ctrlZPress() override;
   void rightSwitchDownRise() override;
   void rightSwitchMidRise() override;
@@ -81,7 +82,10 @@ private:
   };
   ros::Time xPress_time_{}, ctrlXPress_time_{};
   double jump_up_range_threshold_{ 0.8 };
+  double raw_yaw_max_velocity_{};
+  bool keyboard_linear_y_{ false };
   bool stretch_ = false, stretching_ = false, is_increasing_length_ = false;
+  bool left_switch_leg_length_{ false };
   bool is_die_flag_{ false }, sit_down_flag_{ false };
   Leg_len_status leg_len_status_{ SHORT };
   int upstair_leg_len_fsm_{ 0 };
@@ -97,8 +101,12 @@ private:
   ros::Subscriber revive_motor_online_sub_;
   ros::Subscriber left_tof_sensor_sub_, right_tof_sensor_sub_;
   ros::Subscriber unstick_sub_, leg_len_status_sub_, legged_chassis_mode_sub_;
+  bool x_jump_{ false };
+  bool rl_enabled_{ true };
+  ros::Publisher rl_enabled_pub_;
   ros::Publisher recovery_leg_spd_turnback_pub_;
   ros::ServiceClient down_5cm_stair_client_;
+  void updateRawYaw(double input, bool keep_yaw_when_centered);
   void unstickCallback(const std_msgs::BoolConstPtr& msg);
   void upstairStatusCallback(const rm_msgs::LeggedUpstairStatusConstPtr& msg);
   void leggedChassisModeCallback(const rm_msgs::LeggedChassisModeConstPtr& msg);

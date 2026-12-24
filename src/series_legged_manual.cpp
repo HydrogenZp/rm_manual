@@ -4,6 +4,9 @@
 
 #include "rm_manual/series_legged_manual.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace rm_manual
 {
 SeriesLeggedManual::SeriesLeggedManual(ros::NodeHandle& nh, ros::NodeHandle& nh_referee) : BalanceManual(nh, nh_referee)
@@ -17,12 +20,28 @@ SeriesLeggedManual::SeriesLeggedManual(ros::NodeHandle& nh, ros::NodeHandle& nh_
   leg_wheel_chassis_nh.param("high_leg_length", high_leg_len, 0.36);
   leg_wheel_chassis_nh.param("retraction_leg_length", retraction_leg_len, 0.12);
   nh.param("debug_gimbal_flag", debug_gimbal_flag_, false);
+  nh.param("vel/keyboard_linear_y", keyboard_linear_y_, false);
+  nh.param("vel/raw_yaw_max_velocity", raw_yaw_max_velocity_, 0.0);
   leg_len_map_.emplace(SHORT, short_leg_len);
   leg_len_map_.emplace(MID, mid_leg_length);
   leg_len_map_.emplace(HIGH, high_leg_len);
   leg_len_map_.emplace(LEG_RETRACTION, retraction_leg_len);
   legCommandSender_->setLgeLength(leg_len_map_[leg_len_status_]);
   legCommandSender_->setJump(false);
+
+  leg_wheel_chassis_nh.param("left_switch_leg_length", left_switch_leg_length_, false);
+  leg_wheel_chassis_nh.param("x_jump", x_jump_, false);
+  if (x_jump_)
+    x_event_.setEdge({}, {});
+  rl_enabled_pub_ = nh.advertise<std_msgs::Bool>("/controllers/chassis_controller/rl_enabled", 1, true);
+  if (left_switch_leg_length_)
+  {
+    left_switch_down_event_.setRising([this] { setLegLenStatus(SHORT); });
+    left_switch_mid_event_.setEdge([this] { setLegLenStatus(MID); }, {});
+    left_switch_mid_event_.setActiveHigh({});
+    left_switch_up_event_.setEdge([this] { setLegLenStatus(HIGH); }, {});
+    left_switch_up_event_.setActiveHigh({});
+  }
 
   b_event_.setEdge(boost::bind(&SeriesLeggedManual::bPress, this), boost::bind(&SeriesLeggedManual::bRelease, this));
   b_event_.setActiveHigh(boost::bind(&SeriesLeggedManual::bPressing, this));
@@ -63,7 +82,7 @@ SeriesLeggedManual::SeriesLeggedManual(ros::NodeHandle& nh, ros::NodeHandle& nh_
 
 void SeriesLeggedManual::sendCommand(const ros::Time& time)
 {
-  if (chassis_cmd_sender_->getMsg()->mode == rm_msgs::ChassisCmd::FOLLOW)
+  if (chassis_follow_gimbal_ && chassis_cmd_sender_->getMsg()->mode == rm_msgs::ChassisCmd::FOLLOW)
   {
     double roll{}, pitch{}, yaw_normal{}, yaw_reverse{};
     try
@@ -97,7 +116,9 @@ void SeriesLeggedManual::sendCommand(const ros::Time& time)
     }
   }
   BalanceManual::sendCommand(time);
-  if (jump_up_flag_)
+  if (x_jump_ && state_ == PC && x_event_.getState())
+    legCommandSender_->setJump(true);
+  else if (jump_up_flag_)
   {
     if (total_tof_len_ < jump_up_range_threshold_)
     {
@@ -148,15 +169,36 @@ void SeriesLeggedManual::updateRc(const rm_msgs::DbusData::ConstPtr& dbus_data)
   {
     setChassisMode(rm_msgs::ChassisCmd::FALLEN);
   }
+  const double stick = dbus_data->ch_l_x;
+  updateRawYaw(std::abs(stick) <= 0.01 ? 0.0 : -stick, true);
 }
 
 void SeriesLeggedManual::updatePc(const rm_msgs::DbusData::ConstPtr& dbus_data)
 {
   BalanceManual::updatePc(dbus_data);
+  if (keyboard_linear_y_)
+  {
+    const double lateral = static_cast<int>(dbus_data->key_a) - static_cast<int>(dbus_data->key_d);
+    const double scale = speed_change_scale_ * (is_gyro_ ? gyro_move_reduction_ : 1.0);
+    vel_cmd_sender_->setLinearYVel(dbus_data->key_ctrl ? 0.0 : lateral * scale);
+  }
   if (is_die_flag_ || debug_gimbal_flag_)
   {
     setChassisMode(rm_msgs::ChassisCmd::FALLEN);
   }
+  updateRawYaw(-dbus_data->m_x * gimbal_scale_, is_gyro_);
+}
+
+void SeriesLeggedManual::updateRawYaw(double input, bool keep_yaw_when_centered)
+{
+  if (chassis_follow_gimbal_ || !std::isfinite(raw_yaw_max_velocity_) || raw_yaw_max_velocity_ <= 0.0)
+    return;
+
+  auto& yaw = vel_cmd_sender_->getMsg()->angular.z;
+  if (is_die_flag_ || debug_gimbal_flag_ || !std::isfinite(input))
+    yaw = 0.0;
+  else if (input != 0.0 || !keep_yaw_when_centered)
+    yaw = raw_yaw_max_velocity_ * std::max(-1.0, std::min(1.0, input));
 }
 
 void SeriesLeggedManual::rightSwitchDownRise()
@@ -167,6 +209,14 @@ void SeriesLeggedManual::rightSwitchDownRise()
 void SeriesLeggedManual::rightSwitchMidRise()
 {
   BalanceManual::rightSwitchMidRise();
+}
+
+void SeriesLeggedManual::ctrlCPress()
+{
+  rl_enabled_ = !rl_enabled_;
+  std_msgs::Bool command;
+  command.data = rl_enabled_;
+  rl_enabled_pub_.publish(command);
 }
 
 void SeriesLeggedManual::ctrlZPress()
